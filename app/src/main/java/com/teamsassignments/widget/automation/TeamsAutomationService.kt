@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import com.teamsassignments.widget.automation.AndroidTeamsDevice.TeamsView
@@ -49,6 +50,7 @@ class TeamsAutomationService : AccessibilityService() {
     private lateinit var device: AndroidTeamsDevice
     private lateinit var banner: OverlayBanner
     private lateinit var portrait: PortraitLock
+    private lateinit var touch: TouchLock
     private lateinit var dumper: ScreenDumper
     private val store by lazy { AssignmentStore.get(this) }
     private val log by lazy { SyncLog.get(this) }
@@ -67,7 +69,8 @@ class TeamsAutomationService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        device = AndroidTeamsDevice(this)
+        touch = TouchLock(this, log::add, cancelBounds = { banner.actionBounds() }, pressCancel = { banner.pressAction(it) }, onCancel = { banner.clickAction() })
+        device = AndroidTeamsDevice(this, touch)
         banner = OverlayBanner(this)
         portrait = PortraitLock(this)
         dumper = ScreenDumper(this, device, log, scope)
@@ -93,6 +96,9 @@ class TeamsAutomationService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    /** The touchscreen, only while [TouchLock] holds it. */
+    override fun onMotionEvent(event: MotionEvent) = touch.onMotionEvent(event)
+
     override fun onUnbind(intent: Intent?): Boolean {
         disconnect()
         return super.onUnbind(intent)
@@ -113,6 +119,7 @@ class TeamsAutomationService : AccessibilityService() {
         stopWatching()
         if (::banner.isInitialized) banner.hide()
         if (::portrait.isInitialized) portrait.release()
+        if (::touch.isInitialized) touch.release()
         if (::dumper.isInitialized) dumper.disarm()
         log.add("Service disconnected")
         // The widget shows "finish setup" once the service is off. This scope is ending, so use another.
@@ -138,7 +145,7 @@ class TeamsAutomationService : AccessibilityService() {
             else -> originOf(device.appPackage())
         }
         job = scope.launch {
-            inPortrait { runSync(full, origin, automatic) }
+            whileDriving { runSync(full, origin, automatic) }
             lookAfterwards()
         }
         return true
@@ -186,7 +193,7 @@ class TeamsAutomationService : AccessibilityService() {
             // A reason worth showing for not finding it, which the user can put right.
             var stopped: String? = null
             val opened = try {
-                portrait.lock()
+                holdScreen()
                 // Off the main thread: every step reads Teams' whole accessibility tree over IPC.
                 withContext(Dispatchers.Default) { navigate.run(target, store.state.value.assignments) }
             } catch (e: SyncAbort) {
@@ -201,7 +208,7 @@ class TeamsAutomationService : AccessibilityService() {
                 log.add("Opening crashed: $e")
                 false
             } finally {
-                portrait.release()
+                releaseScreen()
                 withContext(NonCancellable) {
                     banner.hide()
                     log.persist()
@@ -234,23 +241,34 @@ class TeamsAutomationService : AccessibilityService() {
         dumper.disarm()
         stopWatching()
         job = scope.launch {
-            inPortrait { runHandIn(target) }
+            whileDriving { runHandIn(target) }
             lookAfterwards()
         }
         return true
     }
 
     /**
-     * Runs [block] with the screen held in portrait (see [PortraitLock]): the whole of a sync,
-     * leaving Teams included, or of a hand-in.
+     * Runs [block] with the screen held while the service drives Teams (see [holdScreen]): the
+     * whole of a sync, leaving Teams included, or of a hand-in.
      */
-    private suspend fun inPortrait(block: suspend () -> Unit) {
+    private suspend fun whileDriving(block: suspend () -> Unit) {
         try {
-            portrait.lock()
+            holdScreen()
             block()
         } finally {
-            portrait.release()
+            releaseScreen()
         }
+    }
+
+    /** Touches kept off all but the pill's Cancel ([TouchLock]), and the screen in portrait ([PortraitLock]). */
+    private suspend fun holdScreen() {
+        touch.lock()
+        portrait.lock()
+    }
+
+    private fun releaseScreen() {
+        portrait.release()
+        touch.release()
     }
 
     fun armDumper() {

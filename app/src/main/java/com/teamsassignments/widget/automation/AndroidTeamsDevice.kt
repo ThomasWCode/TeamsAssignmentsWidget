@@ -14,8 +14,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
-/** [TeamsDevice] backed by the accessibility service. */
-class AndroidTeamsDevice(private val service: AccessibilityService) : TeamsDevice {
+/** [TeamsDevice] backed by the accessibility service. Its taps get past [touchLock]. */
+class AndroidTeamsDevice(private val service: AccessibilityService, private val touchLock: TouchLock) : TeamsDevice {
 
     private val changes = Channel<Unit>(Channel.CONFLATED)
 
@@ -151,7 +151,11 @@ class AndroidTeamsDevice(private val service: AccessibilityService) : TeamsDevic
         } catch (_: IllegalArgumentException) {
             return false
         }
-        return suspendCancellableCoroutine { continuation ->
+        return touchLock.letThrough { dispatch(gesture) }
+    }
+
+    private suspend fun dispatch(gesture: GestureDescription): Boolean =
+        suspendCancellableCoroutine { continuation ->
             val callback = object : AccessibilityService.GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
                     if (continuation.isActive) continuation.resume(true)
@@ -163,7 +167,6 @@ class AndroidTeamsDevice(private val service: AccessibilityService) : TeamsDevic
             }
             if (!service.dispatchGesture(gesture, callback, null) && continuation.isActive) continuation.resume(false)
         }
-    }
 
     private fun screenBounds(): Rect =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
