@@ -54,6 +54,23 @@ class OverlayBanner(private val service: AccessibilityService) {
         spinner?.visibility = if (showSpinner) View.VISIBLE else View.GONE
     }
 
+    /** Where the button is on the screen, or null if none shows (see [TouchLock]). */
+    fun actionBounds(): IntRect? {
+        val button = action?.takeIf { it.visibility == View.VISIBLE && it.isAttachedToWindow && !isMessage } ?: return null
+        val at = IntArray(2).also(button::getLocationOnScreen)
+        return IntRect(at[0], at[1], at[0] + button.width, at[1] + button.height)
+    }
+
+    /** Shows the button pressed, as a touch on it would: under [TouchLock], none reaches it. */
+    fun pressAction(pressed: Boolean) {
+        action?.isPressed = pressed
+    }
+
+    /** Presses the button, for [TouchLock]. */
+    fun clickAction() {
+        action?.takeIf { it.visibility == View.VISIBLE }?.performClick()
+    }
+
     fun update(message: String) {
         label?.text = message
     }
