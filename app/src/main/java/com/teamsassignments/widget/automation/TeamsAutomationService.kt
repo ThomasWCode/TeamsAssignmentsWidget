@@ -48,6 +48,7 @@ class TeamsAutomationService : AccessibilityService() {
 
     private lateinit var device: AndroidTeamsDevice
     private lateinit var banner: OverlayBanner
+    private lateinit var portrait: PortraitLock
     private lateinit var dumper: ScreenDumper
     private val store by lazy { AssignmentStore.get(this) }
     private val log by lazy { SyncLog.get(this) }
@@ -68,6 +69,7 @@ class TeamsAutomationService : AccessibilityService() {
         super.onServiceConnected()
         device = AndroidTeamsDevice(this)
         banner = OverlayBanner(this)
+        portrait = PortraitLock(this)
         dumper = ScreenDumper(this, device, log, scope)
         instance = this
         _connected.value = true
@@ -110,6 +112,7 @@ class TeamsAutomationService : AccessibilityService() {
         job?.cancel()
         stopWatching()
         if (::banner.isInitialized) banner.hide()
+        if (::portrait.isInitialized) portrait.release()
         if (::dumper.isInitialized) dumper.disarm()
         log.add("Service disconnected")
         // The widget shows "finish setup" once the service is off. This scope is ending, so use another.
@@ -135,7 +138,7 @@ class TeamsAutomationService : AccessibilityService() {
             else -> originOf(device.appPackage())
         }
         job = scope.launch {
-            runSync(full, origin, automatic)
+            inPortrait { runSync(full, origin, automatic) }
             lookAfterwards()
         }
         return true
@@ -183,6 +186,7 @@ class TeamsAutomationService : AccessibilityService() {
             // A reason worth showing for not finding it, which the user can put right.
             var stopped: String? = null
             val opened = try {
+                portrait.lock()
                 // Off the main thread: every step reads Teams' whole accessibility tree over IPC.
                 withContext(Dispatchers.Default) { navigate.run(target, store.state.value.assignments) }
             } catch (e: SyncAbort) {
@@ -197,6 +201,7 @@ class TeamsAutomationService : AccessibilityService() {
                 log.add("Opening crashed: $e")
                 false
             } finally {
+                portrait.release()
                 withContext(NonCancellable) {
                     banner.hide()
                     log.persist()
@@ -229,10 +234,23 @@ class TeamsAutomationService : AccessibilityService() {
         dumper.disarm()
         stopWatching()
         job = scope.launch {
-            runHandIn(target)
+            inPortrait { runHandIn(target) }
             lookAfterwards()
         }
         return true
+    }
+
+    /**
+     * Runs [block] with the screen held in portrait (see [PortraitLock]): the whole of a sync,
+     * leaving Teams included, or of a hand-in.
+     */
+    private suspend fun inPortrait(block: suspend () -> Unit) {
+        try {
+            portrait.lock()
+            block()
+        } finally {
+            portrait.release()
+        }
     }
 
     fun armDumper() {
