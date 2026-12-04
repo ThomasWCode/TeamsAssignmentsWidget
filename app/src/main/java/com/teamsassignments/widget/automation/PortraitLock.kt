@@ -19,20 +19,23 @@ import kotlinx.coroutines.delay
  * through. No setting is changed, so nothing is left to put back: when it goes, or the service
  * with it, the screen turns back as the phone is held.
  */
-class PortraitLock(private val service: AccessibilityService) {
+class PortraitLock(private val service: AccessibilityService, private val log: (String) -> Unit) {
 
     private val windowManager = service.getSystemService(WindowManager::class.java)
     private var view: View? = null
 
     /**
      * Turns the screen to portrait, waiting up to [TURN_TIMEOUT_MS] for it to get there: a tap
-     * worked out on a screen still turning would land somewhere else. Gives up quietly if the
-     * window can't be added; the workflow runs as it did before.
+     * worked out on a screen still turning would land somewhere else. If the window can't be
+     * added it says so in the log and gives up; the workflow runs as it did before.
      */
     suspend fun lock() {
         if (view == null) {
             val pixel = View(service)
-            runCatching { windowManager.addView(pixel, layoutParams()) }.onFailure { return }
+            runCatching { windowManager.addView(pixel, layoutParams()) }.onFailure {
+                log("Portrait lock skipped: $it")
+                return
+            }
             view = pixel
         }
         if (isPortrait()) return

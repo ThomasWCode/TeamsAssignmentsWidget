@@ -72,7 +72,7 @@ class TeamsAutomationService : AccessibilityService() {
         touch = TouchLock(this, log::add, cancelBounds = { banner.actionBounds() }, pressCancel = { banner.pressAction(it) }, onCancel = { banner.clickAction() })
         device = AndroidTeamsDevice(this, touch)
         banner = OverlayBanner(this)
-        portrait = PortraitLock(this)
+        portrait = PortraitLock(this, log::add)
         dumper = ScreenDumper(this, device, log, scope)
         instance = this
         _connected.value = true
@@ -260,10 +260,14 @@ class TeamsAutomationService : AccessibilityService() {
         }
     }
 
-    /** Touches kept off all but the pill's Cancel ([TouchLock]), and the screen in portrait ([PortraitLock]). */
+    /**
+     * The screen in portrait ([PortraitLock]), then touches kept off all but the pill's Cancel
+     * ([TouchLock]): while it turns nothing is tapped yet, so a finger is no harm, and Cancel may
+     * not show yet. Runs never nest (each start is refused while [isBusy]), so one release ends it.
+     */
     private suspend fun holdScreen() {
-        touch.lock()
         portrait.lock()
+        touch.lock()
     }
 
     private fun releaseScreen() {

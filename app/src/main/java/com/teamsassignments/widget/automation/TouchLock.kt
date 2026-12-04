@@ -45,8 +45,15 @@ class TouchLock(
     }
 
     fun lock() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || locked) return
-        if (service.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true) return
+        if (locked) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            log("Touch lock skipped: needs Android 14")
+            return
+        }
+        if (service.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true) {
+            log("Touch lock skipped: touch exploration is on")
+            return
+        }
         locked = true
         paused = false
         apply()
