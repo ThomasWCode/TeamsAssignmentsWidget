@@ -24,6 +24,10 @@ Once a sync ends, done, failed or cancelled, it leaves the phone where it was be
 - **A Teams left in the background is closed too.** Android doesn't say whether Teams was on Recents before, only whether it was in front, and the link has replaced that task anyway.
 - If you leave Teams yourself during a sync, or go to another app while it leaves, nothing more is touched. If Recents doesn't open or look as expected, it goes home as before, leaving Teams' card.
 
+### Portrait while it works
+
+While the service drives Teams, the screen stays in portrait (0.8.0), however the phone is held and whether or not auto-rotate is on: for the whole of a sync, leaving Teams afterwards included, and of a hand-in, and for a row tap until the assignment is open. Teams' screens were all learnt in portrait, and a turn part-way would move what's about to be tapped. It's a one-pixel see-through window that asks for portrait, so no setting is changed: when the run ends, or the service stops, the screen turns back as the phone is held. A run that starts in landscape waits for the turn, about half a second, before it begins. With auto-rotate off, One UI keeps the turn: it makes portrait the locked rotation itself, so the screen stays portrait afterwards, as it does after any app that asks for portrait.
+
 ### Teams' notifications
 
 Optionally, with notification access (the setup checklist's last step), the app notes when Teams posts a notification about assignments: one whose title or text names an assignment ("New assignment …", "Assignments"). It keeps only when the last one came, offered to other apps as `noticed_at` (below), and its title in **Recent steps**; it never syncs by itself, nor touches the notification. Decrastination syncs soon after one. A chat message that names an assignment counts too, at the cost of a sync. So the rule can be checked against Teams' real notices (none had been captured when it was written), every Teams notification is kept, matched or not: its channel, its texts whole (title, text, big text, sub and summary text, conversation title, inbox lines), when it was posted and whether it matched, the newest 300 and none older than 30 days, in `files/teams_notices.json` in the app's private storage (read with `adb shell run-as com.teamsassignments.widget cat files/teams_notices.json`). It holds chat messages as Teams shows them, so it stays on the phone: the app allows no backup, and shows it nowhere. Logcat (`adb logcat -s TeamsAutomation`) gets each one's channel and whether it matched, never its text.
@@ -147,7 +151,8 @@ app/src/main/java/com/teamsassignments/widget/
                TeamsAutomation + SyncStateMachine + NavigateStateMachine + HandInStateMachine
                (the workflows), TeamsObserver (reading while you use Teams),
                RecentsScreen + LeaveTeams (closing Teams after a sync),
-               TeamsAutomationService and the Android glue (node snapshots, taps, overlay, dumper)
+               TeamsAutomationService and the Android glue (node snapshots, taps, overlay,
+               portrait lock, dumper)
   notices/     TeamsNotices (which Teams notifications are about assignments) and its listener
   widget/      The Glance widget, its receiver, and redraw scheduling
   ui/          Setup screen, the widget's invisible trampoline activities, and its hand-in confirmation
@@ -172,6 +177,7 @@ scripts/       derive_fixtures.py: builds the edge-case fixtures from the captur
 - the provider read by Decrastination, signed with the same key, and refused to `adb shell`; its sync and open calls both starting (8 Oct, 0.3.0);
 - 0.6.0 with Decrastination 6.13.0 (22 Nov): notification access given from the setup step, the listener enabled; ↻ as a sync you asked for, rereading the five assignments whose details were over a day old (27 s), and an automatic sync asked for with `"auto"`, keeping every one's (9 s); Decrastination reading the list within a second of each sync's end.
 - 0.7.0 (28 Nov), leaving Teams after a sync, each a real automatic sync asked for by Decrastination: from the home screen, Teams' card closed and the home screen back; from Decrastination's own screen, and from this app's *Sync now*, Teams' card closed and that same screen back; with Teams in front, Teams left on Assignments.
+- 0.8.0 (4 Dec), the screen held in portrait, each a real automatic sync asked for by Decrastination from this app's screen in landscape: with the phone held sideways, and with auto-rotate off and the rotation set to landscape. Both times the screen turned to portrait before the sync began (the window manager naming the lock as the reason) and stayed so through Teams and Recents, and the lock was gone once the app's screen was back. Not seen: the screen turning back to landscape, as the phone had been turned upright by then, and One UI had made portrait the locked rotation in the other.
 
 The 1 October run, what it turned up, and the fixes that followed in 0.2.1, are under [Deferred live tests](docs/teams-ui-notes.md#deferred-live-tests). **Not checked:** work opened from a Teams notification, a real Teams notification about an assignment reaching the notice listener (none came that day), and the Hand in pill's icon form (below 250 dp, narrower than this phone's launcher allows). Nor, for 0.7.0, ↻ on the widget itself (it isn't placed; a sync from the home screen takes the same way out), or a sync cancelled or left part-way (unit-tested only, as tapping the pill or leaving Teams mid-sync risks a tap landing in Teams).
 
